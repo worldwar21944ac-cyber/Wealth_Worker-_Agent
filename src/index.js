@@ -331,6 +331,10 @@ export default {
       if (url.pathname === "/" && url.searchParams.get("vault") === "hardware" && ["GET", "POST"].includes(request.method)) {
         let submittedToken = "";
         if (request.method === "POST") {
+          const contentType = request.headers.get("content-type") || "";
+          if (!contentType.toLowerCase().startsWith("application/x-www-form-urlencoded")) {
+            return json({ error: "Invalid credential submission", code: "INVALID_CONTENT_TYPE", request_id: requestId }, 415, c);
+          }
           const form = await request.formData();
           submittedToken = String(form.get("token") || "");
         }
