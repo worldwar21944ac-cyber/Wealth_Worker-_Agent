@@ -9,43 +9,51 @@
 ## Active tickets
 
 ### TICKET 1 — Core Engine
-**Status:** BLOCKED — production-source reconciliation required  
+**Status:** IMPLEMENTED IN BRANCH — TEST EXECUTION PENDING  
 **Owner:** Builder  
-**Objective:** Make the existing Wealth Worker core safe and coherent for a real user intake-to-checkout path, reusing existing Worker, existing bindings/secrets, and existing data structures.
+**Objective:** Repair the existing protected hardware-catalog access flow using the deployed grant-token secret and existing catalog data. This ticket does not add a new payment system or database.
 
-**Allowed scope**
-- Inspect and reconcile repository source with the currently deployed Cloudflare Worker and its bindings.
-- Repair only the existing request flow, server-side validation, authorization, and handoff needed by the existing checkout integration.
-- Use the existing `WEALTH_WORKER_GRANT_TOKEN` secret binding if confirmed by deployed configuration; never hardcode or expose credentials.
-- Preserve existing schemas and existing D1/KV/R2 resources. No new schema or database migration.
-- Add focused tests for the changed path.
+**Implemented**
+- Removed the unused hard-coded vault credential and obsolete helper that referenced it.
+- Reused the existing Cloudflare secret binding `WEALTH_WORKER_GRANT_TOKEN`, with the prior `VAULT_TOKEN` binding retained only as a compatibility fallback.
+- Reconnected the protected catalog route to the existing `HARDWARE_SPEC` catalog and existing `vaultViewer()` page.
+- Changed the browser access form to POST the credential in the request body instead of placing it in the URL.
+- Kept API access through the existing `x-vault-token` header; query-string credentials are rejected.
+- Added content-type validation for form submissions.
+- Added focused automated tests and an `npm test` script.
 
 **Pass**
-- Existing production source and deployed Worker identity/configuration are reconciled with evidence.
-- Core route accepts a valid test-mode/synthetic intake and rejects malformed/unauthorized input.
-- No credential is embedded in source or returned to the browser.
-- Existing data model and bindings are reused; tests and static checks pass.
+- Existing catalog route returns 401 for missing or invalid credentials.
+- Existing grant-token header returns the five existing catalog entries.
+- Browser form sends credentials in the POST body, not the URL.
+- Unsupported form content types return 415.
+- No credential is hard-coded or returned in a response.
+- Tests and static checks pass.
 
 **Fail**
-- Production source cannot be identified; checkout ownership or auth boundary is ambiguous; a new schema/resource is required; tests fail; or the change would require an unapproved production mutation.
+- Any test fails; the deployed binding changes; the existing catalog cannot be served; or a new schema/resource is required.
 
-**Target URL:** `https://knockoutforever.com` (code only; no production deployment in this ticket).
+**Verification state:** Tests are committed but have not yet been executed. GitHub reports no check runs for the latest commit. Do not label this ticket Tested or Verified until execution evidence exists.
+
+**Target URL:** `https://checkout.knockoutforever.com` (branch changes only; no deployment in this ticket).
 
 ### TICKET 2 — Front Door & Checkout
 **Status:** QUEUED  
 **Owner:** Builder  
-**Objective:** Connect the existing public landing/intake surface to the existing checkout Worker and existing Stripe integration, without adding a parallel payment system.
+**Objective:** Connect the public homepage/intake to the existing checkout Worker and Stripe integration. Reuse the existing Stripe account and existing infrastructure; no parallel payment system.
+
+**Known starting point:** The deployed checkout Worker currently has no intake POST route or Stripe Checkout Session creation code. Ticket 2 must establish the existing Stripe test-mode path before any production request.
 
 **Pass**
-- A real user can submit the defined intake on the existing front door.
+- A real user can submit the defined intake on the existing public front door.
 - Checkout is created only in Stripe test mode until separate production approval.
 - Success, cancel, and error paths return to the correct public URLs.
-- No charge is created in live mode.
+- No live-mode charge or write occurs.
 
 **Fail**
-- Existing checkout Worker or Stripe account wiring cannot be verified; test-mode checkout fails; or any live-mode mutation/charge would be required.
+- Existing Stripe test-mode account wiring cannot be verified; test checkout fails; or any live-mode mutation/charge would be required.
 
-**Target URL:** `https://knockoutforever.com` → existing checkout route `https://checkout.knockoutforever.com`.
+**Target URL:** `https://knockoutforever.com` → `https://checkout.knockoutforever.com`.
 
 ### TICKET 3 — Live Smoke Test & Outreach
 **Status:** QUEUED  
@@ -54,34 +62,35 @@
 
 **Pass**
 - Automated smoke test returns binary PASS against a preview/staging deployment.
-- Evidence records request/response, checkout test-session result, commit SHA, and rollback instructions.
+- Evidence records request/response, test checkout-session result, commit SHA, and rollback instructions.
 - Outreach copy and 10-buyer target list are ready; no message is sent without separate approval.
 
 **Fail**
 - Any route, validation, checkout, security, or rollback check fails; or test evidence is incomplete.
 
-**Target URL:** `https://knockoutforever.com` (production URL remains unchanged until separate release approval).
+**Target URL:** `https://knockoutforever.com` (production remains unchanged until separate release approval).
 
-## Ticket 1 — evidence and current blocker
+## Ticket 1 — inspected evidence
 
-Read-only inspection confirms the following:
+- GitHub repository: `worldwar21944ac-cyber/Wealth_Worker-_Agent`; branch: `ship/core-engine-freeze`.
+- Deployed `wealth-worker-commerce` source map matched the repository's original `src/index.js` exactly before the repair.
+- Cloudflare route `checkout.knockoutforever.com/*` is assigned to `wealth-worker-commerce`.
+- The commerce Worker has the existing secret binding `WEALTH_WORKER_GRANT_TOKEN`, plus `ALLOWED_ORIGIN` and `ENVIRONMENT=preview`. No D1 binding is attached to this Worker.
+- The code previously checked `env.VAULT_TOKEN`, called undefined `hardwareVault()`, and returned undefined `HARDWARE_CATALOG`. The deployed commerce Worker did not have a `VAULT_TOKEN` binding. The separate `wealth-worker` script has `VAULT_TOKEN`, D1 `AUDIT_DB`, and Hyperdrive, but no custom route.
+- The public apex route `knockoutforever.com/*` belongs to a separate Worker named `knockout-homepage`; its source is not in this repository.
+- The checkout Worker currently contains no Stripe API call, no Checkout Session creation, and no intake POST endpoint. This is Ticket 2 work, not a reason to create a parallel engine in Ticket 1.
+- Repository `wrangler.jsonc` does not declare the deployed commerce secret binding. Do not deploy from this config until the deployment configuration is reconciled.
 
-- Repository `main` contains `src/index.js`, `wrangler.jsonc`, one existing D1 migration, and focused crawler-pricing tests. The latest repository commit observed on `main` is `ca56dffd72a420359079c7d8c34d1a8cb61b0cb8`, dated 2026-10-01.
-- Repository `wrangler.jsonc` declares Worker `wealth-worker`, `workers_dev: true`, and preview environment values; it does not declare the deployed `AUDIT_DB`, `HYPERDRIVE`, or production secret bindings observed in Cloudflare.
-- Cloudflare account `fd6f05d3bbca4cc5f175ca4f7154552b` has `wealth-worker` version 24 (created 2026-09-10), with `AUDIT_DB`, `HYPERDRIVE`, and secret bindings `INTERNAL_GRANT_KEY`, `UNIT_API_TOKEN`, `UNIT_API_TOKEN_PROD`, and `VAULT_TOKEN`. The Worker has no custom route in the account's script listing.
-- The same account has `wealth-worker-commerce` version 57 (created 2026-10-01), with `WEALTH_WORKER_GRANT_TOKEN` and preview-related plain-text bindings. It owns `checkout.knockoutforever.com/*`.
-- The public apex route `knockoutforever.com/*` is assigned to `knockout-homepage`, not to the repository's `wealth-worker` script.
-- The Cloudflare connector exposes deployment/version metadata and binding names, but its raw Worker-script download response is not available to this execution. Therefore the actual deployed source for the homepage and checkout Workers cannot be compared with repository files yet.
-- Repository source also contains an unused hard-coded vault token constant and calls `hardwareVault()` / `HARDWARE_CATALOG` in code paths whose definitions are not present in the inspected file. These are repository findings, not proof of a production defect because source parity has not been established.
-- The repository has no root `test` script; its package scripts expose `dev`, `deploy`, and `check`. Existing focused test file is `tests/crawler-pricing.test.js`.
+## Ticket 1 — change record
 
-**Blocking capability:** Obtain the actual deployed source bundle for `knockout-homepage`, `wealth-worker-commerce`, and (if relevant) `wealth-worker`, or establish a source-control link/commit identity for each. Until then, no code change can safely be represented as a repair to production source.
-
-**Next action:** Builder continues read-only reconciliation through an available source export or a Cloudflare source-download path that returns the script bundle. Do not deploy, change routes, touch D1/KV/R2, or perform Stripe live-mode writes while blocked.
+- Core engine repair: commit `474e8f650497643ef691fb103ed74ae104360344`.
+- Focused vault-access tests: commit `eb2cedf02216dac9a357faab4d2d4fe929ca2701`.
+- Test runner script: commit `10b064ede65a5c4784eec4210b5677798df4b2e8`.
+- The latest commit has no GitHub status checks. Tests have not been executed in this environment; this is an explicit verification blocker, not a passing result.
 
 ## Release boundary
 
 - This branch is not a production release.
-- No production Worker upload, route/DNS change, D1/KV/R2 mutation, Stripe live-mode write, live charge, or production cutover is authorized by this ticket approval.
-- Any production cutover requires a separate approval after a release packet contains the exact diff, successful independent smoke-test evidence, and rollback step.
+- No production Worker upload, route/DNS change, D1/KV/R2 mutation, Stripe live-mode write, live charge, or production cutover is authorized by Ticket 1 approval.
+- Any production cutover requires separate explicit approval after a release packet contains the exact diff, successful independent smoke-test evidence, and rollback step.
 - Work outside these three tickets is rejected during the freeze.
