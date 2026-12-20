@@ -48,6 +48,19 @@ test("vault form posts the token in the request body and returns the existing vi
   assert.equal(html.includes(TOKEN), false);
 });
 
+test("vault form rejects unsupported content types cleanly", async () => {
+  const response = await worker.fetch(
+    new Request("https://example.test/?vault=hardware", {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "not-a-form",
+    }),
+    env,
+  );
+  assert.equal(response.status, 415);
+  assert.equal((await response.json()).code, "INVALID_CONTENT_TYPE");
+});
+
 test("vault landing uses POST instead of putting the credential in the URL", async () => {
   const response = await worker.fetch(
     new Request("https://example.test/?vault=hardware"),
