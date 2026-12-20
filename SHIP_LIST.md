@@ -9,7 +9,7 @@
 ## Active tickets
 
 ### TICKET 1 — Core Engine
-**Status:** IN PROGRESS  
+**Status:** BLOCKED — production-source reconciliation required  
 **Owner:** Builder  
 **Objective:** Make the existing Wealth Worker core safe and coherent for a real user intake-to-checkout path, reusing existing Worker, existing bindings/secrets, and existing data structures.
 
@@ -61,6 +61,23 @@
 - Any route, validation, checkout, security, or rollback check fails; or test evidence is incomplete.
 
 **Target URL:** `https://knockoutforever.com` (production URL remains unchanged until separate release approval).
+
+## Ticket 1 — evidence and current blocker
+
+Read-only inspection confirms the following:
+
+- Repository `main` contains `src/index.js`, `wrangler.jsonc`, one existing D1 migration, and focused crawler-pricing tests. The latest repository commit observed on `main` is `ca56dffd72a420359079c7d8c34d1a8cb61b0cb8`, dated 2026-10-01.
+- Repository `wrangler.jsonc` declares Worker `wealth-worker`, `workers_dev: true`, and preview environment values; it does not declare the deployed `AUDIT_DB`, `HYPERDRIVE`, or production secret bindings observed in Cloudflare.
+- Cloudflare account `fd6f05d3bbca4cc5f175ca4f7154552b` has `wealth-worker` version 24 (created 2026-09-10), with `AUDIT_DB`, `HYPERDRIVE`, and secret bindings `INTERNAL_GRANT_KEY`, `UNIT_API_TOKEN`, `UNIT_API_TOKEN_PROD`, and `VAULT_TOKEN`. The Worker has no custom route in the account's script listing.
+- The same account has `wealth-worker-commerce` version 57 (created 2026-10-01), with `WEALTH_WORKER_GRANT_TOKEN` and preview-related plain-text bindings. It owns `checkout.knockoutforever.com/*`.
+- The public apex route `knockoutforever.com/*` is assigned to `knockout-homepage`, not to the repository's `wealth-worker` script.
+- The Cloudflare connector exposes deployment/version metadata and binding names, but its raw Worker-script download response is not available to this execution. Therefore the actual deployed source for the homepage and checkout Workers cannot be compared with repository files yet.
+- Repository source also contains an unused hard-coded vault token constant and calls `hardwareVault()` / `HARDWARE_CATALOG` in code paths whose definitions are not present in the inspected file. These are repository findings, not proof of a production defect because source parity has not been established.
+- The repository has no root `test` script; its package scripts expose `dev`, `deploy`, and `check`. Existing focused test file is `tests/crawler-pricing.test.js`.
+
+**Blocking capability:** Obtain the actual deployed source bundle for `knockout-homepage`, `wealth-worker-commerce`, and (if relevant) `wealth-worker`, or establish a source-control link/commit identity for each. Until then, no code change can safely be represented as a repair to production source.
+
+**Next action:** Builder continues read-only reconciliation through an available source export or a Cloudflare source-download path that returns the script bundle. Do not deploy, change routes, touch D1/KV/R2, or perform Stripe live-mode writes while blocked.
 
 ## Release boundary
 
