@@ -56,7 +56,6 @@ const ROUTES = {
   "/favicon.svg": "brand favicon",
 };
 
-const VAULT_TOKEN = "vo1-enterprise-access";
 const HARDWARE_ASSETS = [
   {
     slug: "vo-l2-solar-optical",
@@ -313,10 +312,10 @@ function render(path, p) {
   return null;
 }
 
-function vaultAuthorized(request, env, url) {
-  const expected = env.VAULT_TOKEN;
-  const supplied = request.headers.get("x-vault-token") || url.searchParams.get("token");
-  return Boolean(expected && supplied && supplied === expected);
+function vaultAuthorized(request, env, supplied = "") {
+  const expected = env.WEALTH_WORKER_GRANT_TOKEN || env.VAULT_TOKEN;
+  const candidate = request.headers.get("x-vault-token") || supplied;
+  return Boolean(expected && candidate && candidate === expected);
 }
 
 export default {
@@ -329,27 +328,26 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: c });
 
     try {
-      if (request.method === "GET" && url.pathname === "/" && url.searchParams.get("vault") === "hardware") {
-        if (!vaultAuthorized(request, env, url)) {
-          return new Response(
-            shell(
-              "Hardware Vault — Access Required",
-              "Enterprise vault",
-              "This technical asset library requires an access credential. The credential should be provisioned as the Cloudflare Worker secret VAULT_TOKEN.",
-              "/?vault=hardware",
-              `<div class="section panel vault"><h2>Access required</h2><p class="muted">Enter your authorized vault credential through the approved access flow. Do not publish the token in client-side code.</p><p class="muted">Catalog endpoint: <code>/routes?catalog=hardware</code></p></div>`,
-            ),
-            { status: 401, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "www-authenticate": "Bearer" } },
-          );
+      if (url.pathname === "/" && url.searchParams.get("vault") === "hardware" && ["GET", "POST"].includes(request.method)) {
+        let submittedToken = "";
+        if (request.method === "POST") {
+          const form = await request.formData();
+          submittedToken = String(form.get("token") || "");
         }
-        return new Response(hardwareVault(), {
+        if (!vaultAuthorized(request, env, submittedToken)) {
+          return new Response(vaultLanding(), {
+            status: 401,
+            headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "www-authenticate": "Bearer" },
+          });
+        }
+        return new Response(vaultViewer(), {
           status: 200,
           headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
         });
       }
       if (request.method === "GET" && url.pathname === "/routes" && url.searchParams.get("catalog") === "hardware") {
-        if (!vaultAuthorized(request, env, url)) return json({ error: "Vault access required", code: "VAULT_UNAUTHORIZED", request_id: requestId }, 401, { ...c, "www-authenticate": "Bearer" });
-        return json({ request_id: requestId, catalog: "hardware", artifacts: HARDWARE_CATALOG }, 200, c);
+        if (!vaultAuthorized(request, env)) return json({ error: "Vault access required", code: "VAULT_UNAUTHORIZED", request_id: requestId }, 401, { ...c, "www-authenticate": "Bearer" });
+        return json({ request_id: requestId, catalog: "hardware", ...catalogResponse("HARDWARE_SPEC", true) }, 200, c);
       }
       if (request.method === "GET" && ["/", "/overview", "/treasury", "/departments", "/insights"].includes(url.pathname)) return new Response(render(url.pathname, p), { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
       if (request.method === "GET" && url.pathname === "/api/health") return json({ ok: true, service: "wealth-worker", request_id: requestId }, 200, c);
