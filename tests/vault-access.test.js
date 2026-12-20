@@ -11,6 +11,16 @@ test("hardware catalog rejects requests without a grant token", async () => {
   assert.equal((await response.json()).code, "VAULT_UNAUTHORIZED");
 });
 
+test("hardware catalog rejects an incorrect grant token", async () => {
+  const response = await worker.fetch(
+    new Request("https://example.test/routes?catalog=hardware", {
+      headers: { "x-vault-token": "incorrect-token" },
+    }),
+    env,
+  );
+  assert.equal(response.status, 401);
+});
+
 test("hardware catalog rejects credentials in the query string", async () => {
   const response = await worker.fetch(
     new Request(`https://example.test/routes?catalog=hardware&token=${TOKEN}`),
