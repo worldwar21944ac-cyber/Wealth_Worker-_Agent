@@ -8,7 +8,7 @@ Scope: reuse current Worker, existing code, existing data and schemas. No parall
 ## Exactly three active tickets
 
 ### T1 — Core Engine: Repair Existing Wealth Worker Product
-- **Status:** ACTIVE — source audit complete; implementation not yet started.
+- **Status:** ACTIVE — first source-security repair implemented on branch `ticket-1-remove-hardcoded-vault-credential`; tests/preview verification pending.
 - **Goal:** Keep the current production dashboard and existing routes intact while making the current product's commercial asset/catalog flow safe and ready to connect to checkout.
 - **Pass:** Existing source and schemas are inspected; hard-coded access credential is removed from source and replaced with a Worker-secret-only flow; no new D1 schema/database or side-system is introduced; existing product routes remain; automated source checks pass.
 - **Fail:** Credential remains in code, existing routes regress, new infrastructure is introduced, or change requires unapproved production deployment.
