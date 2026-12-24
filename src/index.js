@@ -56,7 +56,6 @@ const ROUTES = {
   "/favicon.svg": "brand favicon",
 };
 
-const VAULT_TOKEN = "vo1-enterprise-access";
 const HARDWARE_ASSETS = [
   {
     slug: "vo-l2-solar-optical",
@@ -125,10 +124,6 @@ function rid(request) {
 
 function vaultToken(request, url) {
   return url.searchParams.get("token") || request.headers.get("x-vault-token") || "";
-}
-
-function hasVaultAccess(request, url) {
-  return vaultToken(request, url) === VAULT_TOKEN;
 }
 
 function json(data, status = 200, headers = {}) {
