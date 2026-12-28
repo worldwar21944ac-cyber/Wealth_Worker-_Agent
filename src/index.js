@@ -48,6 +48,7 @@ const ROUTES = {
   "/vault": "hardware vault landing",
   "/?vault=hardware": "hardware vault viewer",
   "/api/health": "heartbeat",
+  "/api/vault/session": "vault session authentication",
   "/api/summary": "summary JSON",
   "/api/departments": "department JSON",
   "/api/tga": "treasury JSON",
@@ -96,6 +97,7 @@ const HARDWARE_ASSETS = [
 const ASSET_CATALOG = { HARDWARE_SPEC: HARDWARE_ASSETS };
 
 const CANONICAL_HOST = "knockoutforever.com";
+const CANONICAL_ORIGIN = "https://knockoutforever.com";
 const WWW_HOST = "www.knockoutforever.com";
 const FAVICON_SVG = `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Wealth Worker logo"><defs><linearGradient id="bg" x1="0" x2="1" y1="0" y2="1"><stop offset="0%" stop-color="#22d3ee"/><stop offset="55%" stop-color="#34d399"/><stop offset="100%" stop-color="#a78bfa"/></linearGradient><linearGradient id="ring" x1="0" x2="1" y1="0" y2="0"><stop offset="0%" stop-color="#ecfeff"/><stop offset="100%" stop-color="#f5f3ff"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="#08111f"/><circle cx="32" cy="32" r="24" fill="url(#bg)"/><circle cx="32" cy="32" r="19" fill="none" stroke="url(#ring)" stroke-width="4" opacity=".9"/><path d="M20 20h7.2l4.8 16 4-11h4l4 11 4.8-16H52l-8.2 24h-4.6l-3.7-10.2-3.7 10.2h-4.6z" fill="#08111f" opacity=".96"/><path d="M20 18.8h7.2l4.8 16 4-11h4l4 11 4.8-16H52l-8.2 24h-4.6l-3.7-10.2-3.7 10.2h-4.6z" fill="#ffffff" opacity=".18"/></svg>`;
 
@@ -397,6 +399,10 @@ export default {
 
     try {
       if (request.method === "POST" && url.pathname === "/api/vault/session") {
+        const requestOrigin = request.headers.get("origin");
+        if (requestOrigin && requestOrigin !== CANONICAL_ORIGIN) {
+          return json({ error: "Origin is not allowed", code: "ORIGIN_NOT_ALLOWED", request_id: requestId }, 403, c);
+        }
         if (!env.VAULT_TOKEN) return json({ error: "Vault authentication is not configured", code: "VAULT_NOT_CONFIGURED", request_id: requestId }, 503, c);
         const contentLength = Number(request.headers.get("content-length") || 0);
         if (contentLength > 4096) return json({ error: "Request too large", code: "PAYLOAD_TOO_LARGE", request_id: requestId }, 413, c);
