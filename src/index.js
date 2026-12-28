@@ -56,7 +56,6 @@ const ROUTES = {
   "/favicon.svg": "brand favicon",
 };
 
-const VAULT_TOKEN = "vo1-enterprise-access";
 const HARDWARE_ASSETS = [
   {
     slug: "vo-l2-solar-optical",
@@ -123,14 +122,6 @@ function rid(request) {
   return request.headers.get("cf-ray") || crypto.randomUUID();
 }
 
-function vaultToken(request, url) {
-  return url.searchParams.get("token") || request.headers.get("x-vault-token") || "";
-}
-
-function hasVaultAccess(request, url) {
-  return vaultToken(request, url) === VAULT_TOKEN;
-}
-
 function json(data, status = 200, headers = {}) {
   return Response.json(data, {
     status,
@@ -150,7 +141,7 @@ function cors(request, env) {
   return {
     "access-control-allow-origin": allow,
     "access-control-allow-methods": "GET, POST, OPTIONS",
-    "access-control-allow-headers": "content-type, authorization",
+    "access-control-allow-headers": "content-type, authorization, x-vault-token",
     "access-control-max-age": "86400",
     vary: "Origin",
   };
@@ -227,9 +218,30 @@ function vaultLanding() {
   return shell(
     "Wealth Worker — Hardware Vault",
     "Secure assets",
-    "Enter the access token to open the first enterprise asset pack.",
+    "Authenticate to open the enterprise asset catalog.",
     "/?vault=hardware",
-    `<div class="section two"><div class="panel"><div class="label">Access gate</div><h3>Hardware Specifications & Engineering Baseline</h3><p class="muted">Use the token query parameter or the x-vault-token header to unlock the viewer.</p><form class="vault-form" method="GET" action="/?vault=hardware"><input class="vault-input" name="token" placeholder="Enter access token" autocomplete="off" spellcheck="false"><button class="vault-button" type="submit">Open vault</button></form><div class="vault-banner"><span class="chip">/routes?catalog=hardware</span><span class="chip">x-vault-token</span></div></div><div class="panel"><div class="label">First launch pack</div><p class="muted">Vo L2 Solar Optical, Vo L1 FEA Execution, Vo Modular BOM V0, Vo Deep Dive Memo, and Vo Srd V1 Lock.</p></div></div><div class="section vault-grid">${previews}</div>`,
+    `<div class="section two"><div class="panel"><div class="label">Access gate</div><h3>Hardware Specifications & Engineering Baseline</h3><p class="muted">Enter your authorized vault credential. It is submitted by POST and is never placed in the URL.</p><form class="vault-form" id="vault-login"><input class="vault-input" id="vault-token" type="password" placeholder="Vault access credential" autocomplete="current-password" required><button class="vault-button" type="submit">Authenticate</button><p class="muted" id="vault-message" role="status" aria-live="polite"></p></form><div class="vault-banner"><span class="chip">Session: 15 minutes</span><span class="chip">Secure, HttpOnly cookie</span></div></div><div class="panel"><div class="label">First launch pack</div><p class="muted">Vo L2 Solar Optical, Vo L1 FEA Execution, Vo Modular BOM V0, Vo Deep Dive Memo, and Vo Srd V1 Lock.</p></div></div><div class="section vault-grid">${previews}</div><script>
+document.getElementById("vault-login").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const message = document.getElementById("vault-message");
+  const token = document.getElementById("vault-token").value;
+  message.textContent = "Authenticating…";
+  try {
+    const response = await fetch("/api/vault/session", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ token })
+    });
+    if (!response.ok) throw new Error("Access was not authorized.");
+    window.location.assign("/?vault=hardware");
+  } catch (error) {
+    message.textContent = error.message || "Unable to authenticate.";
+  } finally {
+    document.getElementById("vault-token").value = "";
+  }
+});
+</script>`,
   );
 }
 
@@ -313,10 +325,65 @@ function render(path, p) {
   return null;
 }
 
-function vaultAuthorized(request, env, url) {
+function constantTimeEqual(a, b) {
+  const encoder = new TextEncoder();
+  const aa = encoder.encode(String(a));
+  const bb = encoder.encode(String(b));
+  let diff = aa.length ^ bb.length;
+  const length = Math.max(aa.length, bb.length);
+  for (let i = 0; i < length; i++) diff |= (aa[i] ?? 0) ^ (bb[i] ?? 0);
+  return diff === 0;
+}
+
+function readCookie(request, name) {
+  const cookieHeader = request.headers.get("cookie") || "";
+  for (const part of cookieHeader.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() === name) return part.slice(separator + 1).trim();
+  }
+  return "";
+}
+
+async function vaultSessionSignature(secret, expiresAt) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`wealth-vault-session:${expiresAt}`),
+  );
+  return [...new Uint8Array(signature)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function createVaultSessionCookie(secret) {
+  const expiresAt = Math.floor(Date.now() / 1000) + 900;
+  const signature = await vaultSessionSignature(secret, expiresAt);
+  return `vault_session=${expiresAt}.${signature}; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Strict`;
+}
+
+async function vaultAuthorized(request, env) {
   const expected = env.VAULT_TOKEN;
-  const supplied = request.headers.get("x-vault-token") || url.searchParams.get("token");
-  return Boolean(expected && supplied && supplied === expected);
+  if (!expected) return false;
+
+  const suppliedHeader = request.headers.get("x-vault-token") || "";
+  if (suppliedHeader && constantTimeEqual(suppliedHeader, expected)) return true;
+
+  const session = readCookie(request, "vault_session");
+  const match = /^(\d{10})\.([a-f0-9]{64})$/.exec(session);
+  if (!match) return false;
+
+  const expiresAt = Number(match[1]);
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 901) return false;
+
+  const expectedSignature = await vaultSessionSignature(expected, expiresAt);
+  return constantTimeEqual(match[2], expectedSignature);
 }
 
 export default {
@@ -329,27 +396,34 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: c });
 
     try {
-      if (request.method === "GET" && url.pathname === "/" && url.searchParams.get("vault") === "hardware") {
-        if (!vaultAuthorized(request, env, url)) {
-          return new Response(
-            shell(
-              "Hardware Vault — Access Required",
-              "Enterprise vault",
-              "This technical asset library requires an access credential. The credential should be provisioned as the Cloudflare Worker secret VAULT_TOKEN.",
-              "/?vault=hardware",
-              `<div class="section panel vault"><h2>Access required</h2><p class="muted">Enter your authorized vault credential through the approved access flow. Do not publish the token in client-side code.</p><p class="muted">Catalog endpoint: <code>/routes?catalog=hardware</code></p></div>`,
-            ),
-            { status: 401, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "www-authenticate": "Bearer" } },
-          );
+      if (request.method === "POST" && url.pathname === "/api/vault/session") {
+        if (!env.VAULT_TOKEN) return json({ error: "Vault authentication is not configured", code: "VAULT_NOT_CONFIGURED", request_id: requestId }, 503, c);
+        const contentLength = Number(request.headers.get("content-length") || 0);
+        if (contentLength > 4096) return json({ error: "Request too large", code: "PAYLOAD_TOO_LARGE", request_id: requestId }, 413, c);
+        let body;
+        try { body = await request.json(); } catch { return json({ error: "Invalid JSON body", code: "INVALID_JSON", request_id: requestId }, 400, c); }
+        const token = typeof body?.token === "string" ? body.token : "";
+        if (!token || !constantTimeEqual(token, env.VAULT_TOKEN)) {
+          return json({ error: "Access was not authorized", code: "VAULT_UNAUTHORIZED", request_id: requestId }, 401, c);
         }
-        return new Response(hardwareVault(), {
+        const cookie = await createVaultSessionCookie(env.VAULT_TOKEN);
+        return json({ ok: true, expires_in: 900, request_id: requestId }, 200, { ...c, "set-cookie": cookie });
+      }
+      if (request.method === "GET" && url.pathname === "/" && url.searchParams.get("vault") === "hardware") {
+        if (!await vaultAuthorized(request, env)) {
+          return new Response(vaultLanding(), {
+            status: 200,
+            headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+          });
+        }
+        return new Response(vaultViewer(), {
           status: 200,
           headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
         });
       }
       if (request.method === "GET" && url.pathname === "/routes" && url.searchParams.get("catalog") === "hardware") {
-        if (!vaultAuthorized(request, env, url)) return json({ error: "Vault access required", code: "VAULT_UNAUTHORIZED", request_id: requestId }, 401, { ...c, "www-authenticate": "Bearer" });
-        return json({ request_id: requestId, catalog: "hardware", artifacts: HARDWARE_CATALOG }, 200, c);
+        if (!await vaultAuthorized(request, env)) return json({ error: "Vault access required", code: "VAULT_UNAUTHORIZED", request_id: requestId }, 401, { ...c, "www-authenticate": "Bearer" });
+        return json({ request_id: requestId, ...catalogResponse("HARDWARE_SPEC", true) }, 200, c);
       }
       if (request.method === "GET" && ["/", "/overview", "/treasury", "/departments", "/insights"].includes(url.pathname)) return new Response(render(url.pathname, p), { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" } });
       if (request.method === "GET" && url.pathname === "/api/health") return json({ ok: true, service: "wealth-worker", request_id: requestId }, 200, c);
