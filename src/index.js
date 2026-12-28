@@ -404,10 +404,13 @@ export default {
           return json({ error: "Origin is not allowed", code: "ORIGIN_NOT_ALLOWED", request_id: requestId }, 403, c);
         }
         if (!env.VAULT_TOKEN) return json({ error: "Vault authentication is not configured", code: "VAULT_NOT_CONFIGURED", request_id: requestId }, 503, c);
-        const contentLength = Number(request.headers.get("content-length") || 0);
-        if (contentLength > 4096) return json({ error: "Request too large", code: "PAYLOAD_TOO_LARGE", request_id: requestId }, 413, c);
+        let rawBody;
+        try { rawBody = await request.text(); } catch { return json({ error: "Invalid request body", code: "INVALID_BODY", request_id: requestId }, 400, c); }
+        if (new TextEncoder().encode(rawBody).byteLength > 4096) {
+          return json({ error: "Request too large", code: "PAYLOAD_TOO_LARGE", request_id: requestId }, 413, c);
+        }
         let body;
-        try { body = await request.json(); } catch { return json({ error: "Invalid JSON body", code: "INVALID_JSON", request_id: requestId }, 400, c); }
+        try { body = JSON.parse(rawBody); } catch { return json({ error: "Invalid JSON body", code: "INVALID_JSON", request_id: requestId }, 400, c); }
         const token = typeof body?.token === "string" ? body.token : "";
         if (!token || !constantTimeEqual(token, env.VAULT_TOKEN)) {
           return json({ error: "Access was not authorized", code: "VAULT_UNAUTHORIZED", request_id: requestId }, 401, c);
