@@ -35,6 +35,16 @@ test("vault session rejects an incorrect credential", async () => {
   assert.equal(response.status, 401);
 });
 
+test("vault session rejects cross-origin browser requests", async () => {
+  const response = await worker.fetch(new Request(`${origin}/api/vault/session`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://attacker.example" },
+    body: JSON.stringify({ token: env.VAULT_TOKEN }),
+  }), env);
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).code, "ORIGIN_NOT_ALLOWED");
+});
+
 test("valid credential creates a secure, short-lived session", async () => {
   const response = await worker.fetch(new Request(`${origin}/api/vault/session`, {
     method: "POST",
