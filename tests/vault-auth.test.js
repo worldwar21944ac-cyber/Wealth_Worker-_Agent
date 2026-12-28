@@ -26,6 +26,16 @@ test("vault login page never puts a credential in the URL", async () => {
   assert.doesNotMatch(html, /should-not-be-used/);
 });
 
+test("vault session rejects oversized bodies", async () => {
+  const response = await worker.fetch(new Request(`${origin}/api/vault/session`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ token: "x".repeat(5000) }),
+  }), env);
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).code, "PAYLOAD_TOO_LARGE");
+});
+
 test("vault session rejects an incorrect credential", async () => {
   const response = await worker.fetch(new Request(`${origin}/api/vault/session`, {
     method: "POST",
