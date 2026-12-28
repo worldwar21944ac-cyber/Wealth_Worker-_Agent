@@ -23,3 +23,7 @@ jobs:
           node-version: "22"
       - name: Run unit tests
         run: npm test
+      - name: Install Wrangler for bundle validation
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Bundle Worker without deploying
+        run: npm run check
