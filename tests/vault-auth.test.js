@@ -11,6 +11,18 @@ test("health route remains public and healthy", async () => {
   assert.equal((await response.json()).ok, true);
 });
 
+test("existing public dashboard and JSON routes remain available", async () => {
+  for (const path of ["/", "/overview", "/treasury", "/departments", "/insights"]) {
+    const response = await worker.fetch(new Request(`${origin}${path}`), env);
+    assert.equal(response.status, 200, `HTML route failed: ${path}`);
+    assert.match(response.headers.get("content-type"), /text\/html/);
+  }
+  for (const path of ["/api/summary", "/api/departments", "/api/tga", "/routes"]) {
+    const response = await worker.fetch(new Request(`${origin}${path}`), env);
+    assert.equal(response.status, 200, `API route failed: ${path}`);
+  }
+});
+
 test("hardware catalog rejects unauthenticated requests", async () => {
   const response = await worker.fetch(new Request(`${origin}/routes?catalog=hardware`), env);
   assert.equal(response.status, 401);
@@ -91,6 +103,13 @@ test("signed session unlocks the catalog and hardware viewer", async () => {
   }), env);
   assert.equal(viewer.status, 200);
   assert.match(await viewer.text(), /Token verified/);
+});
+
+test("tampered session cookies do not unlock the catalog", async () => {
+  const response = await worker.fetch(new Request(`${origin}/routes?catalog=hardware`, {
+    headers: { cookie: "vault_session=1999999999." + "0".repeat(64) },
+  }), env);
+  assert.equal(response.status, 401);
 });
 
 test("vault endpoints fail closed when the secret is missing", async () => {
